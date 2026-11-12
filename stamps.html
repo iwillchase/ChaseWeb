@@ -17,6 +17,7 @@
       --key-hover: #2c2c2c;
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     html, body {
       margin: 0;
       background: var(--bg);
@@ -129,7 +130,7 @@
         <canvas id="art" width="1200" height="1600" aria-label="Your stamped page"></canvas>
         <canvas id="ghost" width="1200" height="1600" aria-hidden="true"></canvas>
       </div>
-      <div class="page-hint">Click or tap to stamp · Ctrl+Z to undo</div>
+      <div class="page-hint">Click or tap to stamp · drag to erase · Ctrl+Z to undo</div>
     </div>
 
     <div class="panel">
@@ -141,6 +142,15 @@
             <b>+</b>Your drawing
           </label>
         </div>
+      </div>
+
+      <div>
+        <h3>Tool</h3>
+        <div class="chips">
+          <button type="button" id="toolStamp" aria-pressed="true">Stamp</button>
+          <button type="button" id="toolErase" aria-pressed="false">Eraser</button>
+        </div>
+        <div class="slider" id="eraserRow" hidden style="margin-top:10px"><span>Eraser</span><input type="range" id="eraser" min="10" max="240" value="70" /><span id="eraserOut"></span></div>
       </div>
 
       <div>
@@ -202,6 +212,7 @@
     current: null,      // index into sources
     layers: [],         // stamped layers, redrawn in order
     paper: PAPERS[0].color,
+    tool: "stamp",      // "stamp" or "erase"
     flip: false,
     multiply: false,
   };
@@ -230,21 +241,65 @@
     ctx.restore();
   }
 
-  function redraw() {
+  // Stamps and eraser strokes live on a see-through "ink" canvas; the paper is
+  // laid under it each time, so erasing shows the paper (whatever color it is now).
+  const ink = document.createElement("canvas");
+  ink.width = W; ink.height = H;
+  const ictx = ink.getContext("2d");
+
+  function composite() {
     actx.globalCompositeOperation = "source-over";
     actx.globalAlpha = 1;
     actx.fillStyle = state.paper;
     actx.fillRect(0, 0, W, H);
-    for (const l of state.layers) drawStamp(actx, l.src, l.x, l.y, l.s);
+    actx.drawImage(ink, 0, 0);
+  }
+
+  function eraseSegment(a, b, size) {
+    ictx.save();
+    ictx.globalCompositeOperation = "destination-out";
+    ictx.lineCap = ictx.lineJoin = "round";
+    ictx.lineWidth = size;
+    ictx.beginPath();
+    ictx.moveTo(a.x, a.y);
+    ictx.lineTo(b.x, b.y);
+    ictx.stroke();
+    ictx.beginPath();
+    ictx.arc(b.x, b.y, size / 2, 0, Math.PI * 2);
+    ictx.fill();
+    ictx.restore();
+  }
+
+  function updateButtons() {
     const empty = state.layers.length === 0;
     $("undo").disabled = $("clear").disabled = $("save").disabled = empty;
+  }
+
+  function redraw() {
+    ictx.clearRect(0, 0, W, H);
+    for (const l of state.layers) {
+      if (l.erase) l.points.forEach((p, i) => eraseSegment(l.points[Math.max(0, i - 1)], p, l.size));
+      else drawStamp(ictx, l.src, l.x, l.y, l.s);
+    }
+    composite();
+    updateButtons();
   }
 
   let lastPoint = null;
   function drawGhost(p) {
     gctx.clearRect(0, 0, W, H);
     lastPoint = p;
-    if (!p || state.current === null) return;
+    if (!p) return;
+    if (state.tool === "erase") {
+      // eraser outline: white ring with a dark ring inside, visible on any paper
+      const r = +$("eraser").value / 2;
+      gctx.beginPath();
+      gctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      gctx.lineWidth = 5; gctx.strokeStyle = "rgba(255,255,255,0.9)"; gctx.stroke();
+      gctx.lineWidth = 2; gctx.strokeStyle = "rgba(0,0,0,0.7)"; gctx.stroke();
+      return;
+    }
+    if (state.current === null) return;
     const s = stampSettings();
     s.alpha *= 0.5;
     s.multiply = false;
@@ -257,10 +312,33 @@
   }
 
   // ===== Stamping =====
-  ghost.addEventListener("pointermove", e => { if (e.pointerType === "mouse") drawGhost(toPagePoint(e)); });
-  ghost.addEventListener("pointerleave", () => drawGhost(null));
+  let stroke = null; // the eraser stroke being dragged right now
+
+  ghost.addEventListener("pointerdown", e => {
+    if (state.tool !== "erase") return;
+    const p = toPagePoint(e);
+    stroke = { erase: true, size: +$("eraser").value, points: [p] };
+    state.layers.push(stroke);
+    ghost.setPointerCapture(e.pointerId);
+    eraseSegment(p, p, stroke.size);
+    composite();
+    updateButtons();
+  });
+  ghost.addEventListener("pointermove", e => {
+    const p = toPagePoint(e);
+    if (stroke) {
+      const last = stroke.points[stroke.points.length - 1];
+      stroke.points.push(p);
+      eraseSegment(last, p, stroke.size);
+      composite();
+    }
+    if (e.pointerType === "mouse") drawGhost(p);
+  });
+  ghost.addEventListener("pointerleave", () => { if (!stroke) drawGhost(null); });
+  ghost.addEventListener("pointercancel", () => { stroke = null; });
   ghost.addEventListener("pointerup", e => {
-    if (state.current === null) return;
+    if (stroke) { stroke = null; if (e.pointerType !== "mouse") drawGhost(null); return; }
+    if (state.tool === "erase" || state.current === null) return;
     const p = toPagePoint(e);
     state.layers.push({ src: state.sources[state.current].el, x: p.x, y: p.y, s: stampSettings() });
     redraw();
@@ -269,7 +347,19 @@
   });
 
   // ===== Layer tray =====
+  function setTool(tool) {
+    state.tool = tool;
+    $("toolStamp").setAttribute("aria-pressed", String(tool === "stamp"));
+    $("toolErase").setAttribute("aria-pressed", String(tool === "erase"));
+    $("eraserRow").hidden = tool !== "erase";
+    ghost.style.touchAction = tool === "erase" ? "none" : ""; // dragging erases instead of scrolling
+    drawGhost(lastPoint);
+  }
+  $("toolStamp").addEventListener("click", () => setTool("stamp"));
+  $("toolErase").addEventListener("click", () => setTool("erase"));
+
   function select(i) {
+    if (state.tool === "erase") setTool("stamp"); // picking a layer means you want to stamp
     state.current = i;
     const s = state.sources[i];
     if (s.url && !s.el.src) s.el.src = s.url; // full-size layer loads only once picked
@@ -354,9 +444,10 @@
     $("sizeOut").textContent = $("size").value + "%";
     $("turnOut").textContent = $("turn").value + "°";
     $("fadeOut").textContent = $("fade").value + "%";
+    $("eraserOut").textContent = $("eraser").value;
     if (lastPoint) drawGhost(lastPoint);
   }
-  ["size", "turn", "fade"].forEach(id => $(id).addEventListener("input", syncSliders));
+  ["size", "turn", "fade", "eraser"].forEach(id => $(id).addEventListener("input", syncSliders));
   $("turn").addEventListener("dblclick", () => { $("turn").value = 0; syncSliders(); });
 
   function toggle(id, key) {
