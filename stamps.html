@@ -60,7 +60,9 @@
       display: flex; flex-direction: column; gap: 18px;
     }
     .tray { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
-    .tray button, .tray label {
+    .tray .tile { position: relative; aspect-ratio: 1; }
+    .tray .pick, .tray label {
+      width: 100%; height: 100%;
       aspect-ratio: 1;
       border-radius: 10px;
       border: 2px solid transparent;
@@ -71,8 +73,19 @@
       overflow: hidden;
     }
     .tray img, .tray canvas { max-width: 100%; max-height: 100%; display: block; }
-    .tray button[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 2px #000 inset; }
-    .tray button:focus-visible, .tray label:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
+    .tray .pick[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 2px #000 inset; }
+    .tray .pick:focus-visible, .tray .edit:focus-visible, .tray label:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
+    /* little pencil on the picked stamp only, so the tray stays calm */
+    .tray .edit {
+      position: absolute; top: -6px; right: -6px;
+      width: 26px; height: 26px; border-radius: 50%;
+      border: 1px solid #fff; background: #111; color: #fff;
+      font-size: 13px; line-height: 1; cursor: pointer; padding: 0;
+      display: none; align-items: center; justify-content: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+    }
+    .tray .tile.selected .edit { display: flex; }
+    .tray .edit:hover { background: #333; }
     .tray label {
       background: var(--key); border: 1px dashed #555; color: var(--muted);
       flex-direction: column; font-size: 11px; text-align: center; gap: 2px; line-height: 1.2;
@@ -107,6 +120,32 @@
     .examples .wide { grid-column: 1 / -1; justify-self: center; width: min(100%, 880px); }
     .how { color: var(--muted); line-height: 1.6; max-width: 640px; }
     footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
+
+    /* ---- stamp editor (pop-up) ---- */
+    dialog#editor {
+      width: min(920px, calc(100vw - 24px));
+      max-height: calc(100dvh - 24px);
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--panel);
+      color: var(--text);
+    }
+    dialog#editor::backdrop { background: rgba(0,0,0,0.78); }
+    .ed-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .ed-head h3 { margin: 0; }
+    .ed-stage { display: flex; justify-content: center; }
+    .ed-wrap {
+      position: relative;
+      border-radius: 6px; overflow: hidden;
+      background: repeating-conic-gradient(#d9d9d9 0 25%, #ffffff 0 50%) 0 0 / 20px 20px;
+    }
+    .ed-wrap canvas { display: block; max-width: 100%; max-height: min(62dvh, 720px); }
+    #edOverlay { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; touch-action: none; cursor: crosshair; }
+    .ed-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 12px; }
+    .ed-controls .slider { flex: 1 1 220px; }
+    .ed-hint { font-size: 13px; color: var(--muted); margin-top: 8px; min-height: 1em; }
+    .ed-actions { display: flex; gap: 8px; margin-left: auto; }
 
     @media (max-width: 820px) {
       .studio { grid-template-columns: 1fr; }
@@ -192,6 +231,31 @@
   <footer>Made by Chase · <a href="./#misc">more on my site</a></footer>
 </main>
 
+<dialog id="editor" aria-labelledby="edTitle">
+  <div class="ed-head">
+    <h3 id="edTitle">Edit stamp</h3>
+    <div class="actions"><button type="button" id="edCancel">✕ Cancel</button></div>
+  </div>
+  <div class="ed-stage">
+    <div class="ed-wrap">
+      <canvas id="edCanvas" width="10" height="10" aria-label="The stamp you're editing"></canvas>
+      <canvas id="edOverlay" width="10" height="10" aria-hidden="true"></canvas>
+    </div>
+  </div>
+  <div class="ed-controls">
+    <div class="chips">
+      <button type="button" id="edKeep" aria-pressed="true">Keep</button>
+      <button type="button" id="edErase" aria-pressed="false">Erase</button>
+    </div>
+    <div class="slider" id="edSizeRow" hidden><span>Size</span><input type="range" id="edSize" min="6" max="120" value="36" /><span id="edSizeOut"></span></div>
+    <div class="ed-actions actions">
+      <button type="button" id="edUndo" disabled>Undo</button>
+      <button type="button" class="primary" id="edDone">Done</button>
+    </div>
+  </div>
+  <div class="ed-hint" id="edHint"></div>
+</dialog>
+
 <script>
   // Watercolors first (what the see-through layers are really for), then ink drawings
   const STAMPS = [9, 18, 10, 11, 12, 13, 14, 15, 16, 17, 1, 2, 3, 4, 5, 6, 7, 8];
@@ -230,7 +294,7 @@
 
   function drawStamp(ctx, src, x, y, s) {
     if (!src.width) return; // still loading; redraw() runs again once it arrives
-    const w = W * s.size, h = w * (src.height / src.width);
+    const w = W * s.size * (src.scaleHint || 1), h = w * (src.height / src.width);
     ctx.save();
     ctx.globalAlpha = s.alpha;
     ctx.globalCompositeOperation = s.multiply ? "multiply" : "source-over";
@@ -255,20 +319,7 @@
     actx.drawImage(ink, 0, 0);
   }
 
-  function eraseSegment(a, b, size) {
-    ictx.save();
-    ictx.globalCompositeOperation = "destination-out";
-    ictx.lineCap = ictx.lineJoin = "round";
-    ictx.lineWidth = size;
-    ictx.beginPath();
-    ictx.moveTo(a.x, a.y);
-    ictx.lineTo(b.x, b.y);
-    ictx.stroke();
-    ictx.beginPath();
-    ictx.arc(b.x, b.y, size / 2, 0, Math.PI * 2);
-    ictx.fill();
-    ictx.restore();
-  }
+  const eraseSegment = (a, b, size) => eraseLine(ictx, a, b, size); // eraseLine is in the editor section
 
   function updateButtons() {
     const empty = state.layers.length === 0;
@@ -363,21 +414,47 @@
     state.current = i;
     const s = state.sources[i];
     if (s.url && !s.el.src) s.el.src = s.url; // full-size layer loads only once picked
-    document.querySelectorAll("#tray button").forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
+    state.sources.forEach((src, j) => {
+      src.tile.classList.toggle("selected", j === i);
+      src.tile.querySelector(".pick").setAttribute("aria-pressed", String(j === i));
+    });
     if (lastPoint) drawGhost(lastPoint);
   }
 
-  function addSource(el, thumb, label, url = null) {
-    const i = state.sources.push({ el, url }) - 1;
+  // A tray tile: the stamp itself (pick) plus a small ✎ that shows once it's picked.
+  // `after` puts the new tile right after that source's tile (used for edited copies).
+  function addSource(el, thumb, label, url = null, after = null) {
+    const i = state.sources.length;
+    const tile = document.createElement("div");
+    tile.className = "tile";
     const b = document.createElement("button");
     b.type = "button";
+    b.className = "pick";
     b.setAttribute("aria-label", label);
     b.setAttribute("aria-pressed", "false");
     b.appendChild(thumb);
     b.addEventListener("click", () => select(i));
-    const uploadTile = $("tray").querySelector("label");
-    $("tray").insertBefore(b, uploadTile);
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "edit";
+    edit.textContent = "✎";
+    edit.title = "Edit this stamp";
+    edit.setAttribute("aria-label", `Edit ${label}`);
+    edit.addEventListener("click", () => openEditor(i));
+    tile.append(b, edit);
+    state.sources.push({ el, url, tile });
+    const before = after !== null ? state.sources[after].tile.nextSibling : $("tray").querySelector("label");
+    $("tray").insertBefore(tile, before);
     return i;
+  }
+
+  function makeThumb(layer) {
+    const thumb = document.createElement("canvas");
+    const t = Math.min(1, 160 / Math.max(layer.width, layer.height));
+    thumb.width = Math.max(1, Math.round(layer.width * t));
+    thumb.height = Math.max(1, Math.round(layer.height * t));
+    thumb.getContext("2d").drawImage(layer, 0, 0, thumb.width, thumb.height);
+    return thumb;
   }
 
   STAMPS.forEach((num, n) => {
@@ -427,16 +504,195 @@
     img.onload = () => {
       const layer = unwhite(img);
       URL.revokeObjectURL(url);
-      const thumb = document.createElement("canvas");
-      const t = Math.min(1, 160 / Math.max(layer.width, layer.height));
-      thumb.width = Math.max(1, Math.round(layer.width * t));
-      thumb.height = Math.max(1, Math.round(layer.height * t));
-      thumb.getContext("2d").drawImage(layer, 0, 0, thumb.width, thumb.height);
-      select(addSource(layer, thumb, "Your drawing"));
-      $("note").textContent = "Your drawing is now a layer. Works best with dark ink on white paper.";
+      select(addSource(layer, makeThumb(layer), "Your drawing"));
+      $("note").textContent = "Your drawing is now a layer. Tap ✎ to trim it. Works best with dark ink on white paper.";
     };
     img.onerror = () => { $("note").textContent = "That file didn't open as a picture."; };
     img.src = url;
+  });
+
+  // ===== Stamp editor: Keep (draw a loop around what you want) and Erase =====
+  // Edits are a list of steps replayed over a copy of the original, so Undo is
+  // easy and the original stamp is never changed. Done saves a new, trimmed stamp.
+  const ed = { canvas: $("edCanvas"), overlay: $("edOverlay"), base: null, ops: [], tool: "keep", from: null, live: null, scale: 1 };
+  const ectx = ed.canvas.getContext("2d", { willReadFrequently: true });
+  const octx = ed.overlay.getContext("2d");
+
+  function eraseLine(ctx, a, b, size) {
+    ctx.save();
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.lineCap = ctx.lineJoin = "round";
+    ctx.lineWidth = size;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    ctx.beginPath(); ctx.arc(b.x, b.y, size / 2, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  function tracePath(ctx, pts) {
+    ctx.beginPath();
+    pts.forEach((p, k) => k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+  }
+
+  function edApply(op) {
+    if (op.type === "erase") {
+      op.points.forEach((p, k) => eraseLine(ectx, op.points[Math.max(0, k - 1)], p, op.size));
+    } else {
+      ectx.save();
+      ectx.globalCompositeOperation = "destination-in"; // keep only what's inside the loop
+      tracePath(ectx, op.points);
+      ectx.closePath();
+      ectx.fill();
+      ectx.restore();
+    }
+  }
+
+  function edRender() {
+    ectx.clearRect(0, 0, ed.canvas.width, ed.canvas.height);
+    ectx.drawImage(ed.base, 0, 0);
+    ed.ops.forEach(edApply);
+    $("edUndo").disabled = ed.ops.length === 0;
+  }
+
+  function edPoint(e) {
+    const r = ed.overlay.getBoundingClientRect();
+    const scale = ed.canvas.width / r.width; // image pixels per screen pixel
+    return { x: (e.clientX - r.left) * scale, y: (e.clientY - r.top) * scale, scale };
+  }
+
+  function edDrawOverlay(p) {
+    octx.clearRect(0, 0, ed.overlay.width, ed.overlay.height);
+    const s = ed.scale;
+    if (ed.live && ed.live.type === "keep") {
+      tracePath(octx, ed.live.points);
+      octx.lineWidth = 4 * s; octx.setLineDash([]); octx.strokeStyle = "rgba(255,255,255,0.95)"; octx.stroke();
+      octx.lineWidth = 2 * s; octx.setLineDash([8 * s, 6 * s]); octx.strokeStyle = "#000"; octx.stroke();
+      octx.setLineDash([]);
+    }
+    if (p && ed.tool === "erase") {
+      octx.beginPath();
+      octx.arc(p.x, p.y, +$("edSize").value * s / 2, 0, Math.PI * 2);
+      octx.lineWidth = 4 * s; octx.strokeStyle = "rgba(255,255,255,0.9)"; octx.stroke();
+      octx.lineWidth = 2 * s; octx.strokeStyle = "rgba(0,0,0,0.7)"; octx.stroke();
+    }
+  }
+
+  function setEdTool(tool) {
+    ed.tool = tool;
+    $("edKeep").setAttribute("aria-pressed", String(tool === "keep"));
+    $("edErase").setAttribute("aria-pressed", String(tool === "erase"));
+    $("edSizeRow").hidden = tool !== "erase";
+    $("edHint").textContent = tool === "keep"
+      ? "Draw a loop around the part you want to keep. Everything outside it goes."
+      : "Drag over anything you don't want, like borders or stray marks.";
+  }
+  $("edKeep").addEventListener("click", () => setEdTool("keep"));
+  $("edErase").addEventListener("click", () => setEdTool("erase"));
+  $("edSize").addEventListener("input", () => { $("edSizeOut").textContent = $("edSize").value; });
+  $("edSizeOut").textContent = $("edSize").value;
+
+  async function openEditor(i) {
+    const src = state.sources[i].el;
+    if (src instanceof HTMLImageElement && !src.naturalWidth) {
+      if (!src.src) src.src = state.sources[i].url;
+      $("note").textContent = "Loading that stamp…";
+      await new Promise(r => src.addEventListener("load", r, { once: true }));
+      $("note").textContent = "";
+    }
+    const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
+    ed.base = document.createElement("canvas");
+    ed.base.width = w; ed.base.height = h;
+    ed.base.getContext("2d").drawImage(src, 0, 0, w, h);
+    ed.canvas.width = ed.overlay.width = w;
+    ed.canvas.height = ed.overlay.height = h;
+    ed.ops = []; ed.from = i; ed.live = null;
+    setEdTool("keep");
+    edRender();
+    $("editor").showModal();
+  }
+
+  ed.overlay.addEventListener("pointerdown", e => {
+    const p = edPoint(e);
+    ed.scale = p.scale;
+    ed.overlay.setPointerCapture(e.pointerId);
+    if (ed.tool === "erase") {
+      ed.live = { type: "erase", size: +$("edSize").value * p.scale, points: [p] };
+      eraseLine(ectx, p, p, ed.live.size);
+    } else {
+      ed.live = { type: "keep", points: [p] };
+    }
+    edDrawOverlay(p);
+  });
+  ed.overlay.addEventListener("pointermove", e => {
+    const p = edPoint(e);
+    ed.scale = p.scale;
+    if (ed.live) {
+      const pts = ed.live.points, last = pts[pts.length - 1];
+      if (Math.hypot(p.x - last.x, p.y - last.y) > 2 * p.scale) {
+        pts.push(p);
+        if (ed.live.type === "erase") eraseLine(ectx, last, p, ed.live.size);
+      }
+    }
+    if (ed.live || e.pointerType === "mouse") edDrawOverlay(p);
+  });
+  ed.overlay.addEventListener("pointerup", e => {
+    if (!ed.live) return;
+    const op = ed.live;
+    ed.live = null;
+    if (op.type === "erase" || op.points.length >= 3) ed.ops.push(op);
+    edRender();
+    edDrawOverlay(e.pointerType === "mouse" ? edPoint(e) : null);
+    if (op.type === "keep" && op.points.length >= 3)
+      $("edHint").textContent = "Kept what's inside your loop. Loop again to trim more, or press Done.";
+  });
+  ed.overlay.addEventListener("pointercancel", () => { ed.live = null; edRender(); edDrawOverlay(null); });
+  ed.overlay.addEventListener("pointerleave", () => { if (!ed.live) edDrawOverlay(null); });
+
+  function edUndo() { if (ed.ops.length) { ed.ops.pop(); edRender(); } }
+  $("edUndo").addEventListener("click", edUndo);
+  $("edCancel").addEventListener("click", () => $("editor").close());
+
+  // Cut away the empty space around what's left, so the new stamp centers nicely
+  function trimToInk(c) {
+    const w = c.width, h = c.height;
+    let px;
+    try { px = ectx.getImageData(0, 0, w, h).data; }
+    catch (err) {
+      // Opened from a local file, the browser won't let the page read pixels: keep it untrimmed
+      const copy = document.createElement("canvas");
+      copy.width = w; copy.height = h;
+      copy.getContext("2d").drawImage(c, 0, 0);
+      return copy;
+    }
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (px[(y * w + x) * 4 + 3] > 8) {
+          if (x < x0) x0 = x; if (x > x1) x1 = x;
+          if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+      }
+    }
+    if (x1 < 0) return null;
+    const pad = 6;
+    x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad);
+    x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+    const out = document.createElement("canvas");
+    out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+    out.getContext("2d").drawImage(c, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+    return out;
+  }
+
+  $("edDone").addEventListener("click", () => {
+    if (!ed.ops.length) { $("editor").close(); return; }
+    const out = trimToInk(ed.canvas);
+    if (!out) { $("edHint").textContent = "There's nothing left. Undo, or Cancel."; return; }
+    // an edited piece stamps at the size it had in the original, not blown up to full size
+    const orig = state.sources[ed.from].el;
+    out.scaleHint = (orig.scaleHint || 1) * out.width / ed.canvas.width;
+    const i = addSource(out, makeThumb(out), "Edited layer", null, ed.from);
+    $("editor").close();
+    select(i);
+    $("note").textContent = "Your edited stamp is in the tray, next to the original.";
   });
 
   // ===== Controls =====
@@ -481,7 +737,9 @@
     redraw();
   });
   document.addEventListener("keydown", e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && state.layers.length) { e.preventDefault(); undo(); }
+    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "z") return;
+    if ($("editor").open) { e.preventDefault(); edUndo(); return; } // undo inside the editor
+    if (state.layers.length) { e.preventDefault(); undo(); }
   });
 
   $("save").addEventListener("click", () => {
