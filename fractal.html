@@ -1,0 +1,1161 @@
+<!DOCTYPE html>
+<!-- AI-assisted document (Claude); a human owns and must review this content. -->
+<!-- Built by C:\Projects\FractalTriangles\site\build.py from site/template.html + site/app.js and the project's geometry.js, gif.js, zoom.js. Edit those, then rebuild. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Triangle Fractal</title>
+<meta name="description" content="Grow a fractal out of triangles: pick a shape and a size, watch it grow, zoom in forever, and save a GIF." />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='black'/%3E%3Cpath d='M16 6 L27 25 H5 Z' fill='none' stroke='white' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<style>
+:root { --bg: #0b0d14; --glass: rgba(18, 22, 36, 0.72); --line: rgba(120, 140, 200, 0.22);
+  --text: #e4e8f4; --muted: #8b93b3; --accent: #8fd3ff; --safe: #3ecfc4; --bad: #ff6b6b; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+  font: 15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-tap-highlight-color: transparent; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+canvas:active { cursor: grabbing; }
+button { font: inherit; color: var(--text); cursor: pointer; }
+
+/* ---- top bar ---- */
+.top { position: fixed; top: 0; left: 0; right: 0; display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; padding: 14px 16px; pointer-events: none; }
+.top > * { pointer-events: auto; }
+.title a { font-size: 13px; color: var(--muted); text-decoration: none; }
+.title a:hover { color: var(--text); }
+.title h1 { margin: 2px 0 0; font-size: 18px; font-weight: 600; color: var(--accent); letter-spacing: .02em; }
+.savewrap { position: relative; }
+.pill { background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; }
+.pill:hover:not(:disabled) { border-color: rgba(143, 211, 255, .5); }
+#saveMenu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 170px; padding: 6px;
+  background: rgba(18, 22, 36, 0.95); border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 2px; }
+#saveMenu[hidden] { display: none; }
+#saveMenu button { text-align: left; background: none; border: 0; border-radius: 8px; padding: 8px 10px; }
+#saveMenu button:hover:not(:disabled) { background: rgba(143, 211, 255, .12); }
+#saveMenu button:disabled { color: var(--muted); cursor: default; }
+#recenter { position: fixed; left: 50%; transform: translateX(-50%); top: 14px; }
+#recenter[hidden] { display: none; }
+
+/* ---- control card ---- */
+#card { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(520px, calc(100% - 32px));
+  padding: 12px 16px 12px; background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--line); border-radius: 18px; }
+.statusrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.status { font-weight: 600; color: var(--muted); }
+.status.good { color: var(--safe); }
+.status.bad { color: var(--bad); }
+.acts { display: flex; gap: 6px; }
+#play, #zoom { min-width: 76px; background: none; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14px; }
+#play:hover, #zoom:hover:not(:disabled) { border-color: rgba(143, 211, 255, .5); }
+#zoom:disabled { opacity: .4; cursor: default; }
+.knob { display: grid; grid-template-columns: 52px 1fr 64px; align-items: center; gap: 10px; margin: 6px 0; }
+.knob .name { color: var(--muted); font-size: 14px; }
+.knob .val { color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.track { position: relative; padding-top: 12px; }
+
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; background: transparent; }
+input[type=range]:focus { outline: none; }
+input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--tr, rgba(143,211,255,.35)); }
+input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--tr, rgba(143,211,255,.35)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%;
+  background: #fff; border: 0; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 0; }
+input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(143,211,255,.6); }
+#size { --tr: linear-gradient(to right, var(--safe) 0, var(--safe) var(--edge), var(--bad) var(--edge), var(--bad) 100%); }
+#edge { position: absolute; top: 0; transform: translateX(-50%); background: none; border: 0; padding: 0 4px;
+  font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); line-height: 1; }
+#edge::after { content: ""; display: block; width: 2px; height: 9px; margin: 1px auto 0; background: #fff; border-radius: 1px; }
+#edge:hover { color: var(--text); }
+
+.presets { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.presets button { background: none; border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; font-size: 14px; }
+.presets button:hover { border-color: rgba(143, 211, 255, .5); }
+.presets button.on { background: rgba(143, 211, 255, .16); border-color: rgba(143, 211, 255, .6); }
+#more { margin-left: auto; font-size: 13px; color: var(--muted); text-decoration: none; }
+#more:hover { color: var(--text); }
+
+.hint { position: fixed; right: 16px; bottom: 16px; font-size: 11px; color: #5b6385; pointer-events: none; }
+.touch-only { display: none; }
+@media (pointer: coarse) { .mouse-only { display: none; } .touch-only { display: inline; } }
+@media (max-width: 860px) { .hint { display: none; } }
+@media (max-width: 420px) {
+  #card { bottom: 10px; width: calc(100% - 20px); padding: 10px 14px; }
+  .knob { grid-template-columns: 44px 1fr 56px; gap: 8px; }
+}
+</style>
+</head>
+<body>
+<canvas id="cv" aria-label="Triangle fractal picture. Drag to move, pinch or scroll to zoom, double-tap to re-center."></canvas>
+
+<div class="top">
+  <div class="title"><a href="./#misc">← iwillchase</a><h1>Triangle Fractal</h1></div>
+  <div class="savewrap">
+    <button id="save" class="pill">Save ▾</button>
+    <div id="saveMenu" hidden>
+      <button id="savePng">Picture (PNG)</button>
+      <button id="saveGrow">Growing GIF</button>
+      <button id="saveZoom">Infinite zoom GIF</button>
+    </div>
+  </div>
+</div>
+<button id="recenter" class="pill" hidden>Re-center</button>
+
+<div id="card">
+  <div class="statusrow"><span id="status" class="status">Checking…</span><span class="acts"><button id="play" title="Grow it again">▶ Grow</button><button id="zoom" title="Zoom in forever">∞ Zoom</button></span></div>
+  <label class="knob"><span class="name">Shape</span>
+    <input type="range" id="theta" min="30" max="150" step="0.5" value="120" aria-label="Shape: apex angle">
+    <span class="val" id="thetaV"></span></label>
+  <label class="knob"><span class="name">Size</span>
+    <span class="track"><input type="range" id="size" min="0.3" max="1.2" step="0.001" value="0.9997" aria-label="Size of each new triangle"><button id="edge" title="Snap to the biggest size that never crashes">edge</button></span>
+    <span class="val" id="sizeV"></span></label>
+  <div class="presets">
+    <button data-theta="120">Cloud</button><button data-theta="90">Boxes</button><button data-theta="30">Stars</button>
+    <a id="more" href="fractal-lab.html">More controls ›</a>
+  </div>
+</div>
+<div class="hint"><span class="mouse-only">scroll: zoom · drag: move · double-click: re-center</span></div>
+
+<script>
+// AI-assisted document (Claude); a human owns and must review this content.
+// Pure geometry: no DOM, no rendering. Works in the browser (window.Geo) and in Node (require).
+(function () {
+  "use strict";
+
+  const DEG = Math.PI / 180;
+  const EPS = 1e-9; // overlap tolerance, in units where the root base = 1
+
+  // ---- Creating an isosceles triangle -------------------------------------
+  // Base is P->Q. The apex is placed on the side of the base OPPOSITE `awayFrom`
+  // (if given), otherwise on the left of P->Q. Vertex order: [apex, P, Q].
+  function createIsosceles(P, Q, thetaDeg) {
+    return createIsoscelesAway(P, Q, thetaDeg, null);
+  }
+
+  function createIsoscelesAway(P, Q, thetaDeg, awayFrom) {
+    const theta = thetaDeg * DEG;
+    const dx = Q.x - P.x, dy = Q.y - P.y;
+    const base = Math.hypot(dx, dy);
+    const mid = { x: (P.x + Q.x) / 2, y: (P.y + Q.y) / 2 };
+    let nx = -dy / base, ny = dx / base;
+    if (awayFrom && nx * (awayFrom.x - mid.x) + ny * (awayFrom.y - mid.y) > 0) {
+      nx = -nx; ny = -ny;
+    }
+    const h = base / 2 / Math.tan(theta / 2);
+    const v = [{ x: mid.x + nx * h, y: mid.y + ny * h }, { x: P.x, y: P.y }, { x: Q.x, y: Q.y }];
+    const c = { x: (v[0].x + v[1].x + v[2].x) / 3, y: (v[0].y + v[1].y + v[2].y) / 3 };
+    return {
+      v, c,
+      rho: Math.max(Math.hypot(v[0].x - c.x, v[0].y - c.y), Math.hypot(v[1].x - c.x, v[1].y - c.y)),
+      base,
+      side: base / (2 * Math.sin(theta / 2)), // s = base / (2 sin(theta/2))
+      gen: 0, parent: -1,
+    };
+  }
+
+  // ---- Constructing child triangles ---------------------------------------
+  // which = 0 -> child on side apex-P ; which = 1 -> child on side apex-Q.
+  // Child base = fraction f of that side, centered on it, built outward.
+  function makeChild(parent, which, f, thetaDeg) {
+    const A = parent.v[0];
+    const E = parent.v[1 + which];      // far end of the chosen equal side
+    const O = parent.v[2 - which];      // the other base vertex (the parent's interior side)
+    const mid = { x: (A.x + E.x) / 2, y: (A.y + E.y) / 2 };
+    const len = Math.hypot(E.x - A.x, E.y - A.y);
+    const dx = (E.x - A.x) / len, dy = (E.y - A.y) / len;
+    const half = (f * len) / 2;
+    const P = { x: mid.x - dx * half, y: mid.y - dy * half };
+    const Q = { x: mid.x + dx * half, y: mid.y + dy * half };
+    return createIsoscelesAway(P, Q, thetaDeg, O);
+  }
+
+  // ---- Generating recursive triangles -------------------------------------
+  // Breadth-first: index order is generation order. Generation g has 2^g triangles.
+  function generate(thetaDeg, f, depth) {
+    const root = createIsosceles({ x: -0.5, y: 0 }, { x: 0.5, y: 0 }, thetaDeg);
+    const tris = [root];
+    let start = 0, end = 1;
+    for (let g = 1; g <= depth; g++) {
+      for (let i = start; i < end; i++) {
+        for (let w = 0; w < 2; w++) {
+          const c = makeChild(tris[i], w, f, thetaDeg);
+          c.gen = g; c.parent = i;
+          tris.push(c);
+        }
+      }
+      start = end; end = tris.length;
+    }
+    return tris;
+  }
+
+  // ---- Detecting intersections --------------------------------------------
+  // Separating-axis test on two triangles. Returns 0 = none, 1 = touching
+  // (shared boundary or vertex only), 2 = positive-area overlap.
+  function classify(a, b, eps) {
+    const e = eps === undefined ? EPS : eps;
+    let touching = false;
+    for (let t = 0; t < 2; t++) {
+      const v = t === 0 ? a.v : b.v;
+      for (let i = 0; i < 3; i++) {
+        const p = v[i], q = v[(i + 1) % 3];
+        let nx = -(q.y - p.y), ny = q.x - p.x;
+        const l = Math.hypot(nx, ny);
+        nx /= l; ny /= l;
+        let aMin = Infinity, aMax = -Infinity, bMin = Infinity, bMax = -Infinity;
+        for (let k = 0; k < 3; k++) {
+          const da = a.v[k].x * nx + a.v[k].y * ny;
+          const db = b.v[k].x * nx + b.v[k].y * ny;
+          if (da < aMin) aMin = da; if (da > aMax) aMax = da;
+          if (db < bMin) bMin = db; if (db > bMax) bMax = db;
+        }
+        const overlap = Math.min(aMax, bMax) - Math.max(aMin, bMin);
+        if (overlap < -e) return 0;
+        if (overlap <= e) touching = true;
+      }
+    }
+    return touching ? 1 : 2;
+  }
+
+  // Bounding boxes + sweep over x as preliminary filter, then exact SAT.
+  // Returns { firstGen, pairsAtGen[g] (pairs whose later triangle is gen g),
+  //           redAt[i] (smallest generation at which triangle i is in an overlap, 99 = never),
+  //           totalPairs }.
+  // opts.earlyExit stops at the first overlap found (used by the threshold search).
+  // detectGen is the same search as a generator that yields every `opts.slice`
+  // (default 20000) SAT tests, so a UI can time-slice it; detectCollisions runs it to the end.
+  function* detectGen(tris, opts) {
+    const n = tris.length;
+    const slice = (opts && opts.slice) || 20000;
+    let work = 0;
+    const earlyExit = !!(opts && opts.earlyExit);
+    const maxGen = n ? tris[n - 1].gen : 0;
+    const res = { firstGen: -1, pairsAtGen: new Array(maxGen + 1).fill(0),
+                  redAt: new Int8Array(n).fill(99), totalPairs: 0 };
+    const minX = new Float64Array(n), maxX = new Float64Array(n);
+    const minY = new Float64Array(n), maxY = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const v = tris[i].v;
+      minX[i] = Math.min(v[0].x, v[1].x, v[2].x) - EPS;
+      maxX[i] = Math.max(v[0].x, v[1].x, v[2].x) + EPS;
+      minY[i] = Math.min(v[0].y, v[1].y, v[2].y) - EPS;
+      maxY[i] = Math.max(v[0].y, v[1].y, v[2].y) + EPS;
+    }
+    const order = Array.from({ length: n }, (_, i) => i).sort((p, q) => minX[p] - minX[q]);
+    for (let a = 0; a < n; a++) {
+      const i = order[a];
+      for (let b = a + 1; b < n; b++) {
+        const j = order[b];
+        if (minX[j] > maxX[i]) break;
+        if (minY[j] > maxY[i] || maxY[j] < minY[i]) continue;
+        if (++work % slice === 0) yield work;
+        if (classify(tris[i], tris[j]) !== 2) continue;
+        const g = Math.max(tris[i].gen, tris[j].gen);
+        res.totalPairs++;
+        res.pairsAtGen[g]++;
+        if (res.firstGen < 0 || g < res.firstGen) res.firstGen = g;
+        if (g < res.redAt[i]) res.redAt[i] = g;
+        if (g < res.redAt[j]) res.redAt[j] = g;
+        if (earlyExit) return res;
+      }
+    }
+    return res;
+  }
+  function detectCollisions(tris, opts) {
+    const it = detectGen(tris, opts);
+    for (;;) { const r = it.next(); if (r.done) return r.value; }
+  }
+
+
+  // ---- Deep mode (depth > 12): pruned search, no enumeration --------------
+  const SIDE_FLOOR = 1e-6;  // below this, double precision can't resolve overlaps reliably
+  const REL_EPS = 1e-8;     // overlap tolerance relative to the smaller triangle's side
+
+  // Every point of a triangle's whole subtree lies within M * side of its centroid.
+  // Fixed-point bound from self-similarity: M_abs = max(rho0, dc / (1 - r)).
+  function subtreeBound(thetaDeg, f) {
+    const root = generate(thetaDeg, f, 0)[0];
+    const ch = makeChild(root, 0, f, thetaDeg);
+    const r = ch.side / root.side;
+    if (r >= 0.98) return { r, M: Infinity };
+    const dc = Math.hypot(ch.c.x - root.c.x, ch.c.y - root.c.y);
+    return { r, M: Math.max(root.rho, dc / (1 - r)) / root.side };
+  }
+
+  // Collisions through generation maxDepth without enumerating the tree.
+  // By self-similarity only pairs whose last common ancestor is the root need
+  // checking (a deeper ancestor gives a scaled copy at a later generation), so
+  // firstGen is exact; `found` / `count` are root-level pairs only.
+  // Subtrees are pruned with bounding circles; a time budget makes it fail safe
+  // (complete=false). Nothing is examined below SIDE_FLOOR (floorGen = first such generation).
+  function deepOnce(thetaDeg, f, maxDepth, opts) {
+    opts = opts || {};
+    const out = { firstGen: -1, found: [], count: 0, complete: true, limited: false, floorGen: -1 };
+    const B = subtreeBound(thetaDeg, f);
+    if (!isFinite(B.M)) { // scale ratio ~1: no usable bound, fall back to the enumerated check
+      const r = detectCollisions(generate(thetaDeg, f, Math.min(maxDepth, 12)), { earlyExit: !!opts.earlyExit });
+      out.firstGen = r.firstGen; out.count = r.totalPairs; out.complete = false; out.limited = true;
+      return out;
+    }
+    const M = B.M, maxFound = opts.maxFound || 2000;
+    const deadline = Date.now() + (opts.budgetMs || 500);
+    let calls = 0, stop = false;
+    const kid = (t, w) => { const c = makeChild(t, w, f, thetaDeg); c.gen = t.gen + 1; c.path = (t.path || "") + w; return c; };
+    const canExpand = t => {
+      if (t.gen >= maxDepth) return false;
+      if (t.side < SIDE_FLOOR) { if (out.floorGen < 0 || t.gen < out.floorGen) out.floorGen = t.gen; return false; }
+      return true;
+    };
+    const record = (a, b) => {
+      out.count++;
+      const g = Math.max(a.gen, b.gen);
+      if (out.firstGen < 0 || g < out.firstGen) out.firstGen = g;
+      if (out.found.length < maxFound) out.found.push({ a, b, g });
+      if (opts.earlyExit) stop = true;
+    };
+    const tick = () => { if ((++calls & 1023) === 0 && Date.now() > deadline) { stop = true; out.complete = false; } };
+    // U (single triangle) against every triangle in the subtree rooted at x
+    function P(U, x) {
+      if (stop) return; tick();
+      if (Math.hypot(U.c.x - x.c.x, U.c.y - x.c.y) > U.rho + M * x.side) return;
+      if (classify(U, x, REL_EPS * Math.min(U.side, x.side)) === 2) record(U, x);
+      if (canExpand(x)) { P(U, kid(x, 0)); P(U, kid(x, 1)); }
+    }
+    // every pair in sub(U) x sub(V) = U x sub(V)  +  strict-descendants(U) x sub(V)
+    function S(U, V) {
+      if (stop) return; tick();
+      if (U.side < V.side) { const t = U; U = V; V = t; }
+      if (Math.hypot(U.c.x - V.c.x, U.c.y - V.c.y) > M * (U.side + V.side)) return;
+      P(U, V);
+      if (canExpand(U)) { S(kid(U, 0), V); S(kid(U, 1), V); }
+    }
+    if (maxDepth >= 1) {
+      const root = generate(thetaDeg, f, 0)[0];
+      const k0 = kid(root, 0), k1 = kid(root, 1);
+      P(root, k0); P(root, k1); S(k0, k1);
+    }
+    return out;
+  }
+
+  // Iterative deepening, so a collision is reported at its earliest generation
+  // even if the search for deeper ones runs out of time.
+  function deepCollisions(thetaDeg, f, maxDepth, opts) {
+    let d = 4, res;
+    for (;;) {
+      d = Math.min(d, maxDepth);
+      res = deepOnce(thetaDeg, f, d, opts);
+      if (res.firstGen >= 0 || !res.complete || res.limited || d >= maxDepth) return res;
+      d = Math.ceil(d * 1.6) + 1;
+    }
+  }
+
+  function overlapState(thetaDeg, f, depth, budgetMs) {
+    if (depth <= 12) return { overlap: hasOverlap(thetaDeg, f, depth), complete: true };
+    const r = deepCollisions(thetaDeg, f, depth, { earlyExit: true, budgetMs: budgetMs || 300 });
+    return { overlap: r.firstGen >= 0, complete: r.complete && !r.limited };
+  }
+
+  // ---- Searching scaling factors ------------------------------------------
+  function hasOverlap(thetaDeg, f, depth) {
+    return detectCollisions(generate(thetaDeg, f, depth), { earlyExit: true }).firstGen >= 0;
+  }
+
+  // Monotonicity in f is NOT assumed. Sweep f downward from 1 in `step` increments,
+  // take the largest swept f with no overlap, then bisect inside the bracket
+  // [fOk, fOk + step] (a local refinement). Reports whether any smaller swept f overlapped.
+  // `onProgress(i, total)` and `yieldFn()` let the UI stay responsive.
+  async function findThreshold(thetaDeg, depth, opts) {
+    opts = opts || {};
+    const step = opts.step || 0.01, fMin = 0.1;
+    const yieldFn = opts.yieldFn || (() => Promise.resolve());
+    const total = Math.round((1 - fMin) / step) + 1;
+    const results = [];
+    let inconclusive = 0;
+    const test = f => { const st = overlapState(thetaDeg, f, depth); if (!st.complete) inconclusive++; return st.overlap; };
+    for (let i = 0; i < total; i++) {
+      const f = Math.max(fMin, 1 - i * step);
+      results.push({ f, overlap: test(f) });
+      if (opts.onProgress) opts.onProgress(i + 1, total);
+      await yieldFn();
+    }
+    const idxOk = results.findIndex(r => !r.overlap);
+    if (idxOk < 0) return { found: false, nonMonotone: false, step, inconclusive };
+    const fOk = results[idxOk].f;
+    const nonMonotone = results.slice(idxOk + 1).some(r => r.overlap);
+    if (idxOk === 0) return { found: true, noOverlapAtOne: true, threshold: 1, nonMonotone, step, inconclusive };
+    let lo = fOk, hi = results[idxOk - 1].f; // lo: no overlap, hi: overlap
+    for (let k = 0; k < 30; k++) {
+      const m = (lo + hi) / 2;
+      if (test(m)) hi = m; else lo = m;
+    }
+    return { found: true, noOverlapAtOne: false, threshold: lo, nonMonotone, step, inconclusive };
+  }
+
+  const api = { EPS, createIsosceles, createIsoscelesAway, makeChild, generate,
+                classify, detectCollisions, detectGen, hasOverlap, findThreshold,
+                subtreeBound, deepCollisions, overlapState, SIDE_FLOOR };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else window.Geo = api;
+})();
+</script>
+<script>
+// AI-assisted document (Claude); a human owns and must review this content.
+// Minimal GIF89a encoder, no dependencies and no DOM. One shared 256-colour palette
+// (median cut over all frames), full-frame images, loops forever.
+// Gif.encode(frames, w, h, delaysCs) -> Uint8Array; frames are RGBA Uint8ClampedArrays.
+// Gif.encodeLazy(count, getFrame(i), w, h, delaysCs) renders frames on demand (palette from ~24 sampled
+// frames) so long animations don't hold every frame in memory.
+(function () {
+  "use strict";
+
+  // Median cut over the distinct 15-bit colours (weighted by pixel count).
+  function buildPalette(frames) {
+    const cnt = new Float64Array(32768), sr = new Float64Array(32768),
+          sg = new Float64Array(32768), sb = new Float64Array(32768);
+    for (const px of frames)
+      for (let i = 0; i < px.length; i += 4) {
+        const r = px[i], g = px[i + 1], b = px[i + 2], k = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+        cnt[k]++; sr[k] += r; sg[k] += g; sb[k] += b;
+      }
+    const bins = [];
+    for (let k = 0; k < 32768; k++) if (cnt[k]) bins.push(k);
+    const chan = [k => k >> 10, k => (k >> 5) & 31, k => k & 31];
+    let boxes = [bins];
+    while (boxes.length < 256) {
+      let bi = -1, best = 0, bc = 0;
+      boxes.forEach((bx, i) => {
+        if (bx.length < 2) return;
+        let pop = 0; for (const k of bx) pop += cnt[k];
+        for (let c = 0; c < 3; c++) {
+          let lo = 31, hi = 0;
+          for (const k of bx) { const v = chan[c](k); if (v < lo) lo = v; if (v > hi) hi = v; }
+          const score = (hi - lo + 1) * pop; // wide and heavily used boxes split first
+          if (hi > lo && score > best) { best = score; bi = i; bc = c; }
+        }
+      });
+      if (bi < 0) break;
+      const bx = boxes[bi].slice().sort((a, b) => chan[bc](a) - chan[bc](b));
+      let total = 0; for (const k of bx) total += cnt[k];
+      let acc = 0, cut = 1;
+      for (let i = 0; i < bx.length - 1; i++) { acc += cnt[bx[i]]; cut = i + 1; if (acc >= total / 2) break; }
+      boxes.splice(bi, 1, bx.slice(0, cut), bx.slice(cut));
+    }
+    const pal = new Uint8Array(768), lut = new Uint8Array(32768);
+    boxes.forEach((bx, i) => {
+      let n = 0, r = 0, g = 0, b = 0;
+      for (const k of bx) { n += cnt[k]; r += sr[k]; g += sg[k]; b += sb[k]; }
+      pal[i * 3] = Math.round(r / n); pal[i * 3 + 1] = Math.round(g / n); pal[i * 3 + 2] = Math.round(b / n);
+    });
+    for (const k of bins) { // nearest palette entry for every colour that occurs
+      const r = sr[k] / cnt[k], g = sg[k] / cnt[k], b = sb[k] / cnt[k];
+      let bj = 0, bd = Infinity;
+      for (let j = 0; j < boxes.length; j++) {
+        const dr = r - pal[j * 3], dg = g - pal[j * 3 + 1], db = b - pal[j * 3 + 2], d = dr * dr + dg * dg + db * db;
+        if (d < bd) { bd = d; bj = j; }
+      }
+      lut[k] = bj;
+    }
+    return { pal, lut };
+  }
+
+  // GIF variable-width LZW; codes are packed LSB-first.
+  function lzw(idx, minCode) {
+    const clear = 1 << minCode, eoi = clear + 1, out = [];
+    let size = minCode + 1, next = eoi + 1, cur = 0, bits = 0, dict = new Map();
+    const emit = code => {
+      cur |= code << bits; bits += size;
+      while (bits >= 8) { out.push(cur & 255); cur >>>= 8; bits -= 8; }
+    };
+    emit(clear);
+    let prefix = idx[0];
+    for (let i = 1; i < idx.length; i++) {
+      const k = idx[i], key = (prefix << 8) | k, hit = dict.get(key);
+      if (hit !== undefined) { prefix = hit; continue; }
+      emit(prefix);
+      if (next < 4096) {
+        dict.set(key, next++);
+        if (next - 1 === (1 << size) && size < 12) size++; // the code just added needs one more bit
+      } else { emit(clear); dict.clear(); next = eoi + 1; size = minCode + 1; }
+      prefix = k;
+    }
+    emit(prefix); emit(eoi);
+    if (bits > 0) out.push(cur & 255);
+    return out;
+  }
+
+  // Growable byte buffer (a plain array of numbers costs 8 bytes per byte).
+  function ByteBuf() { this.a = new Uint8Array(1 << 20); this.n = 0; }
+  ByteBuf.prototype.push = function () {
+    for (let i = 0; i < arguments.length; i++) {
+      if (this.n === this.a.length) { const g = new Uint8Array(this.a.length * 2); g.set(this.a); this.a = g; }
+      this.a[this.n++] = arguments[i];
+    }
+  };
+  ByteBuf.prototype.bytes = function () { return this.a.slice(0, this.n); };
+
+  function encodeLazy(count, getFrame, w, h, delays) {
+    const picks = [], step = Math.max(1, Math.floor(count / 24));
+    for (let i = 0; i < count; i += step) picks.push(getFrame(i));
+    const { pal, lut } = buildPalette(picks);
+    const b = new ByteBuf();
+    const u16 = v => b.push(v & 255, (v >> 8) & 255);
+    for (const ch of "GIF89a") b.push(ch.charCodeAt(0));
+    u16(w); u16(h); b.push(0xF7, 0, 0);
+    for (let i = 0; i < 768; i++) b.push(pal[i]);
+    b.push(0x21, 0xFF, 11); for (const ch of "NETSCAPE2.0") b.push(ch.charCodeAt(0));
+    b.push(3, 1, 0, 0, 0); // loop count 0 = forever
+    for (let f = 0; f < count; f++) {
+      const px = getFrame(f);
+      b.push(0x21, 0xF9, 4, 0x04); u16(delays[f]); b.push(0, 0); // keep frame, no transparency
+      b.push(0x2C); u16(0); u16(0); u16(w); u16(h); b.push(0);
+      const idx = new Uint8Array(w * h);
+      for (let i = 0, p = 0; i < idx.length; i++, p += 4)
+        idx[i] = lut[(px[p] >> 3) << 10 | (px[p + 1] >> 3) << 5 | (px[p + 2] >> 3)];
+      const data = lzw(idx, 8);
+      b.push(8);
+      for (let i = 0; i < data.length; i += 255) {
+        const n = Math.min(255, data.length - i);
+        b.push(n); for (let j = 0; j < n; j++) b.push(data[i + j]);
+      }
+      b.push(0);
+    }
+    b.push(0x3B);
+    return b.bytes();
+  }
+  const encode = (frames, w, h, delays) => encodeLazy(frames.length, i => frames[i], w, h, delays);
+
+  const api = { encode, encodeLazy };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else window.Gif = api;
+})();
+</script>
+<script>
+// AI-assisted document (Claude); a human owns and must review this content.
+// Seamless infinite-zoom frames. Needs Geo (geometry.js); draws onto a 2D canvas context.
+//
+// Self-similarity: c0 (root -> left child) is a direct similarity z -> a z + b with fixed point p.
+// The fractal F satisfies F = root U c0(F) U c1(F). If a view window of radius Wc around p does not
+// touch root or c1(F) once shrunk by r = |a|, then the image of F at zoom 1/r and rotation -arg(a)
+// about p equals the image at zoom 1: so frames t in [0,1) (zoom r^-t, rotation -t*arg a) loop forever.
+// Colour must be a function of (generation - t) for the same reason (a generation-g triangle at t=1
+// is the generation g-1 triangle of t=0).
+(function () {
+  "use strict";
+  const cmul = (x, y) => ({ re: x.re * y.re - x.im * y.im, im: x.re * y.im + x.im * y.re });
+  const cdiv = (x, y) => { const d = y.re * y.re + y.im * y.im;
+    return { re: (x.re * y.re + x.im * y.im) / d, im: (x.im * y.re - x.re * y.im) / d }; };
+
+  function distPointTri(p, v) {
+    const sgn = (a, b) => (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y);
+    const d1 = sgn(v[0], v[1]), d2 = sgn(v[1], v[2]), d3 = sgn(v[2], v[0]);
+    if (!((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))) return 0; // inside
+    let best = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const a = v[i], b = v[(i + 1) % 3], dx = b.x - a.x, dy = b.y - a.y;
+      const u = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
+      best = Math.min(best, Math.hypot(p.x - a.x - u * dx, p.y - a.y - u * dy));
+    }
+    return best;
+  }
+
+  // Direct similarity z -> a z + b taking the root onto child `which` (F is mirror-symmetric, so the
+  // child's subtree is the image of F under this map as well as under the reflected one).
+  function childMap(root, ch) {
+    const mid = { x: (ch.v[1].x + ch.v[2].x) / 2, y: (ch.v[1].y + ch.v[2].y) / 2 };
+    return { a: cdiv({ re: ch.v[0].x - mid.x, im: ch.v[0].y - mid.y }, { re: root.v[0].x, im: root.v[0].y }),
+             b: { re: mid.x, im: mid.y } }; // root base midpoint is the origin
+  }
+
+  // Zoom plan for apex theta, fraction f. The zoom centre is the fixed point of c_w = c_w1 o c_w2 o ...
+  // for a path w; every path of length <= maxLen is tried and the one allowing the widest view wins
+  // (or pass `word`, an array of 0/1). `fill` (0..1] is how much of the loop-safe window is used.
+  function plan(theta, f, fill, opts) {
+    opts = opts || {};
+    const root = Geo.generate(theta, f, 0)[0];
+    const cm = [childMap(root, Geo.makeChild(root, 0, f, theta)), childMap(root, Geo.makeChild(root, 1, f, theta))];
+    const tris = Geo.generate(theta, f, 11), Msub = Geo.subtreeBound(theta, f).M;
+    const compose = word => {
+      let A = { re: 1, im: 0 }, B = { re: 0, im: 0 };
+      for (const w of word) { const m = cm[w]; B = { re: A.re * m.b.re - A.im * m.b.im + B.re, im: A.re * m.b.im + A.im * m.b.re + B.im }; A = cmul(A, m.a); }
+      return { a: A, b: B };
+    };
+    // does triangle i (in tris) lie inside c_w(F)? i.e. does its path start with `word`
+    const inside = (i, g, word) => {
+      if (g < word.length) return false;
+      const j = i - ((1 << g) - 1);
+      for (let k = 0; k < word.length; k++) if (((j >> (g - 1 - k)) & 1) !== word[k]) return false;
+      return true;
+    };
+    const evalWord = word => {
+      const m = compose(word), den = { re: 1 - m.a.re, im: -m.a.im };
+      const pz = cdiv(m.b, den), P = { x: pz.re, y: pz.im }, r = Math.hypot(m.a.re, m.a.im);
+      let d = Infinity;
+      for (let g = 0, i = 0; g <= 11; g++)
+        for (let n = 0; n < (1 << g); n++, i++) {
+          if (inside(i, g, word)) continue;
+          const T = tris[i]; // generation 11: stand in for the whole subtree with its bounding disc
+          d = Math.min(d, g < 11 ? distPointTri(P, T.v) : Math.max(0, Math.hypot(P.x - T.c.x, P.y - T.c.y) - Msub * T.side));
+        }
+      const Wcirc = (fill || 0.95) * d / r;
+      return { word, a: m.a, p: P, r, phi: Math.atan2(m.a.im, m.a.re), d, Wcirc, half: Wcirc / Math.SQRT2 };
+    };
+    const sub = Geo.subtreeBound(theta, f);
+    let cands = [];
+    const finish = c => { // cycles after which a fixed camera shows the same picture again (n * rotation = whole turns)
+      c.L = c.word.length; c.pure = !!opts.pure; c.cycles = 1;
+      if (c.pure) { for (let n = 1; n <= 360; n++) { const x = n * c.phi / (2 * Math.PI); if (Math.abs(x - Math.round(x)) < 1e-6) { c.cycles = n; break; } } }
+      return c; };
+    if (opts.word) cands.push(evalWord(opts.word));
+    else for (let len = 1; len <= (opts.maxLen || 6); len++)
+      for (let n = 0; n < (1 << len); n++) {
+        const word = []; for (let k = 0; k < len; k++) word.push((n >> (len - 1 - k)) & 1);
+        const e = evalWord(word);
+        if (e.r >= (opts.minR || 0.08) && Math.abs(e.phi) >= (opts.minPhi || 0)) cands.push(e); // cap the zoom per cycle at 1/minR
+      }
+    if (opts.minHalf) cands = cands.filter(c => c.half >= opts.minHalf);
+    cands.sort((x, y) => y.half - x.half);
+    cands = cands.slice(0, opts.word ? 1 : (opts.top || 6));
+    let best = null;
+    for (const c of cands) {
+      c.sub = sub; c.cx = 0; c.cy = 0; c.score = c.half; c.minHalf = opts.minHalf || 0; c.grid = opts.grid || 8; c.detailPow = opts.detailPow;
+      if (typeof document !== "undefined" && !opts.centered) chooseWindow(c, theta, f, opts.mode);
+      if (opts.report) opts.report.push(c);
+      if (!best || c.score > best.score) best = c;
+    }
+    return finish(best);
+  }
+
+  // The window may be off-centre as long as all of it stays inside the loop-safe circle around p
+  // (offset (cx,cy) is in view units at t=0 and stays fixed on screen). Off-centre matters because p is a
+  // boundary point of the figure, so a centred window is half empty. Candidates are scored on small
+  // previews: window half-width times the fraction of bright (stroke) pixels, so fine structure beats
+  // flat interior (t = 0 and t = 0.5).
+  function chooseWindow(pl, theta, f, mode) {
+    const Wc = pl.Wcirc, N = 64, cv = document.createElement("canvas");
+    cv.width = cv.height = N;
+    const ctx = cv.getContext("2d", { willReadFrequently: true });
+    const halfFor = (cx, cy) => { // largest h with every corner of the square inside the circle
+      const ax = Math.abs(cx), ay = Math.abs(cy), q = ax + ay, disc = q * q - 2 * (ax * ax + ay * ay - Wc * Wc);
+      return disc < 0 ? 0 : (-q + Math.sqrt(disc)) / 2;
+    };
+    let best = { score: -1, cx: 0, cy: 0, half: pl.half };
+    const K = pl.grid || 8;
+    for (let i = -K; i <= K; i++) for (let j = -K; j <= K; j++) {
+      const cx = (i / K) * Wc, cy = (j / K) * Wc, h = halfFor(cx, cy);
+      if (h < 0.25 * pl.half || h < (pl.minHalf || 0)) continue;
+      const trial = Object.assign({}, pl, { cx, cy, half: h });
+      const ts = mode === "fill" ? [0, 0.2, 0.4, 0.6, 0.8] : [0, 0.5];
+      let bright = 0, occupied = 0;
+      for (const t of ts) {
+        drawFrame(ctx, N, theta, f, trial, t);
+        const d = ctx.getImageData(0, 0, N, N).data;
+        for (let k = 0; k < d.length; k += 4) { const v = d[k] + d[k + 1] + d[k + 2]; if (v > 200) bright++; if (v > 90) occupied++; }
+      }
+      const n = ts.length * N * N, bf = bright / n, of = occupied / n;
+      // "fill" mode: frame should be mostly figure but not mostly flat interior (needs strokes too)
+      const score = mode === "fill" ? of * Math.pow(bf, pl.detailPow || 0.5) : h * bf;
+      if (score > best.score) best = { score, cx, cy, half: h, occupied: of, bright: bf };
+    }
+    pl.cx = best.cx; pl.cy = best.cy; pl.half = best.half; pl.score = best.score; pl.occupied = best.occupied; pl.bright = best.bright;
+  }
+
+  const MAX_TRIS = 120000;
+  function hue(u) { const t = Math.min(Math.max(u, 0), 24) / 24; return { h: 180 + t * 120, l: 62 + 6 * Math.sin(t * Math.PI) }; }
+
+  // Draws frame t (0 <= t <= 1; t = 1 equals t = 0 up to pixel effects).
+  function drawFrame(ctx, size, theta, f, pl, t, caption) {
+    const s0 = size / 2 / pl.half, k = Math.pow(pl.r, -t), s = s0 * k, ang = pl.pure ? 0 : -t * pl.phi; // pure: fixed camera, the rotation shows up in the fractal itself
+    const cs = Math.cos(ang), sn = Math.sin(ang), M = pl.sub.M, half = size / 2, cx0 = pl.cx || 0, cy0 = pl.cy || 0;
+    // M_t(z) = M_0(p + r^-t R(-t phi)(z - p)), M_0 = view centred on p + c at scale s0
+    const sx = (x, y) => { const dx = x - pl.p.x, dy = y - pl.p.y; return half + s0 * (k * (cs * dx - sn * dy) - cx0); };
+    const sy = (x, y) => { const dx = x - pl.p.x, dy = y - pl.p.y; return half - s0 * (k * (sn * dx + cs * dy) - cy0); };
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = "#0b0d14"; ctx.fillRect(0, 0, size, size);
+    ctx.lineWidth = 1; ctx.lineJoin = "round";
+    let level = [Geo.generate(theta, f, 0)[0]], count = 0;
+    level[0].gen = 0;
+    for (let g = 0; level.length; g++) {
+      count += level.length;
+      if (count > MAX_TRIS) throw new Error("zoom frame needs more than " + MAX_TRIS + " triangles");
+      ctx.beginPath();
+      const next = [];
+      for (const T of level) {
+        const v = T.v;
+        ctx.moveTo(sx(v[0].x, v[0].y), sy(v[0].x, v[0].y));
+        ctx.lineTo(sx(v[1].x, v[1].y), sy(v[1].x, v[1].y));
+        ctx.lineTo(sx(v[2].x, v[2].y), sy(v[2].x, v[2].y));
+        ctx.closePath();
+        for (const w of [0, 1]) {
+          const c = Geo.makeChild(T, w, f, theta); c.gen = g + 1;
+          const sr = M * c.side * s, cx = sx(c.c.x, c.c.y), cy = sy(c.c.x, c.c.y); // whole subtree fits in sr
+          if (sr < 0.6 || cx + sr < 0 || cx - sr > size || cy + sr < 0 || cy - sr > size) continue;
+          next.push(c);
+        }
+      }
+      const hc = hue(g - t * (pl.L || 1)); // one cycle shifts generations by the path length
+      ctx.fillStyle = `hsla(${hc.h}, 90%, ${hc.l}%, 0.12)`; ctx.strokeStyle = `hsl(${hc.h}, 90%, ${hc.l}%)`;
+      ctx.fill(); ctx.stroke();
+      level = next;
+    }
+    if (caption) {
+      ctx.font = "15px system-ui, sans-serif"; ctx.fillStyle = "rgba(200,205,220,0.85)";
+      ctx.textBaseline = "bottom"; ctx.fillText(caption, 14, size - 12);
+    }
+    return count;
+  }
+
+  const api = { plan, drawFrame };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else window.Zoom = api;
+})();
+</script>
+<script>
+// AI-assisted document (Claude); a human owns and must review this content.
+// Clean UI for the triangle fractal: picture first, two knobs, one status line.
+// Rendering core is the same as FractalTriangles/app.js (deep mode only, lazy drawing).
+(function () {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const cv = $("cv");
+  let ctx = cv.getContext("2d");
+
+  // ---- Crash edge -------------------------------------------------------------
+  // Largest overlap-free f per apex angle, from FractalTriangles/research/out (theta 30..150, 2.5° steps,
+  // finite-depth estimates). 120° uses the exact root of f^4 + 3f^3 + 6f^2 - 9 = 0.
+  const EDGE = [0.32351,0.34796,0.37227,0.39649,0.42064,0.4448,0.46899,0.49328,0.51771,0.54234,0.56723,
+    0.59244,0.61804,0.63587,0.65372,0.67161,0.68955,0.70786,0.72603,0.74435,0.76287,0.78162,0.80065,
+    0.81999,0.83942,0.85124,0.86271,0.87384,0.88463,0.89508,0.90518,0.91494,0.92436,0.93345,0.94219,
+    0.9506,0.958578564,0.96384,0.96883,0.97362,0.97821,0.98259,0.98676,0.98926,0.99165,0.99394,0.99575,
+    0.99698,0.99816];
+  function edgeF(theta) {
+    const x = (Math.min(150, Math.max(30, theta)) - 30) / 2.5, i = Math.min(EDGE.length - 2, Math.floor(x));
+    return EDGE[i] + (EDGE[i + 1] - EDGE[i]) * (x - i);
+  }
+  // The size slider is relative to the edge: 1 = just touching. Snapping lands a hair under it.
+  const REL_MIN = 0.3, REL_MAX = 1.2, SNAP = 0.9997;
+  const fFor = (theta, rel) => Math.min(1, Math.max(0.05, rel * edgeF(theta)));
+
+  const DEPTH = 60, GROW_TO = 12, COLOR_SPAN = 12, MAX_DRAW = 15000, RENDER_FLOOR = 1e-13;
+  const state = { theta: 120, rel: SNAP, f: 0, depth: DEPTH, cur: DEPTH, playing: false, newest: false, verts: false };
+  state.f = fFor(state.theta, state.rel);
+  const view = { s: 100, ox: 0, oy: 0 }; // screen = (x*s+ox, -y*s+oy)
+  let tris = [], cssW = 0, cssH = 0, dirty = true, userMoved = false;
+  let exporting = false, dprFixed = 0, caption = "";
+  let lastTick = 0, acc = 0;
+  let deep = true, deepRes = null, bound = null;
+
+  // ---- Model ----------------------------------------------------------------
+  let job = 0, timer = 0, computing = false;
+  function recompute() {
+    clearTimeout(timer);
+    const id = ++job;
+    deep = state.depth > 12;
+    deepRes = null; computing = true;
+    tris = Geo.generate(state.theta, state.f, deep ? 10 : state.depth); // deep: only used for fitting
+    bound = deep ? Geo.subtreeBound(state.theta, state.f) : null;
+    timer = setTimeout(() => {
+      if (id !== job) return;
+      deepRes = Geo.deepCollisions(state.theta, state.f, state.depth, { budgetMs: 500, maxFound: 3000 });
+      computing = false; dirty = true;
+    }, 150);
+    updateStatus();
+  }
+
+  // ---- Rendering ------------------------------------------------------------
+  function genColor(g, alpha) {
+    const t = Math.min(g, COLOR_SPAN) / COLOR_SPAN;
+    return `hsla(${180 + t * 120}, 90%, ${62 + 6 * Math.sin(t * Math.PI)}%, ${alpha})`;
+  }
+  function tracePath(t) {
+    const v = t.v;
+    ctx.moveTo(v[0].x * view.s + view.ox, -v[0].y * view.s + view.oy);
+    ctx.lineTo(v[1].x * view.s + view.ox, -v[1].y * view.s + view.oy);
+    ctx.lineTo(v[2].x * view.s + view.ox, -v[2].y * view.s + view.oy);
+    ctx.closePath();
+  }
+  function render() {
+    const dpr = dprFixed || window.devicePixelRatio || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#0b0d14";
+    ctx.fillRect(0, 0, cssW, cssH);
+    ctx.lineWidth = 1;
+    ctx.lineJoin = "round";
+    if (deep) renderDeep(); else renderFlat();
+    if (caption) {
+      ctx.font = "15px system-ui, sans-serif"; ctx.fillStyle = "rgba(200,205,220,0.85)";
+      ctx.textBaseline = "bottom"; ctx.fillText(caption, 14, cssH - 12);
+    }
+  }
+  // Used only by the exports (depth <= 12, every triangle generated).
+  function renderFlat() {
+    for (let g = 0; g <= state.cur; g++) {
+      const a = Math.pow(2, g) - 1, b = a + Math.pow(2, g);
+      ctx.beginPath();
+      for (let i = a; i < b; i++) tracePath(tris[i]);
+      ctx.fillStyle = genColor(g, 0.12); ctx.strokeStyle = genColor(g, 1);
+      ctx.fill(); ctx.stroke();
+    }
+  }
+  // Walk the tree lazily, skipping off-screen and sub-pixel subtrees, breadth-first so the cap drops whole generations.
+  function renderDeep() {
+    const s = view.s, M = bound.M, buckets = {};
+    const kids = t => [0, 1].map(w => { const c = Geo.makeChild(t, w, state.f, state.theta); c.gen = t.gen + 1; return c; });
+    const visible = t => {
+      const cx = t.c.x * s + view.ox, cy = -t.c.y * s + view.oy;
+      if (isFinite(M)) {
+        const sr = M * t.side * s;
+        if (sr < 0.6) return false;
+        if (cx + sr < 0 || cx - sr > cssW || cy + sr < 0 || cy - sr > cssH) return false;
+      } else if (t.side * s < 0.3) return false;
+      return true;
+    };
+    let level = visible(tris[0]) ? [tris[0]] : [], total = 0;
+    for (let g = 0; g <= state.cur && level.length; g++) {
+      total += level.length;
+      if (total > MAX_DRAW) break;
+      buckets[g] = level;
+      if (g === state.cur) break;
+      const next = [];
+      for (const t of level) {
+        if (t.side <= RENDER_FLOOR) continue;
+        for (const c of kids(t)) if (visible(c)) next.push(c);
+        if (total + next.length > MAX_DRAW) break;
+      }
+      level = next;
+    }
+    for (const g in buckets) {
+      ctx.beginPath();
+      for (const t of buckets[g]) tracePath(t);
+      ctx.fillStyle = genColor(+g, 0.12); ctx.strokeStyle = genColor(+g, 1);
+      ctx.fill(); ctx.stroke();
+    }
+    if (deepRes && deepRes.found.length) {
+      ctx.beginPath();
+      for (const p of deepRes.found) if (p.g <= state.cur) { tracePath(p.a); tracePath(p.b); }
+      ctx.fillStyle = "rgba(255,50,50,0.35)"; ctx.strokeStyle = "#ff4040";
+      ctx.fill(); ctx.stroke();
+    }
+  }
+
+  // Fit the shape into the part of the canvas the control card doesn't cover.
+  function fitFor(W, H, m, bottom) {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const t of tris) for (const p of t.v) {
+      if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x;
+      if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
+    }
+    const top = bottom ? 56 : 0, h0 = H - bottom - top;
+    const w = Math.max(x1 - x0, 1e-9), h = Math.max(y1 - y0, 1e-9), sc = Math.min((W - 2 * m) / w, (h0 - 2 * m) / h);
+    return { s: sc, ox: W / 2 - ((x0 + x1) / 2) * sc, oy: top + h0 / 2 + ((y0 + y1) / 2) * sc };
+  }
+  function fit() {
+    const card = $("card").getBoundingClientRect();
+    Object.assign(view, fitFor(cssW, cssH, 20, cssH - card.top + 8));
+    setMoved(false); dirty = true;
+  }
+  function setMoved(m) { userMoved = m; $("recenter").hidden = !m; }
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    cssW = cv.clientWidth; cssH = cv.clientHeight;
+    cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
+    if (!userMoved) fit(); else dirty = true;
+  }
+
+  // ---- Live infinite zoom -----------------------------------------------------
+  // Uses the same loop plan as the zoom GIF (zoom.js): zooming by 1/r while turning by -phi about the
+  // fixed point p shows the same picture again, so t can wrap from 1 back to 0 with no seam. The plan is
+  // made for a square window; here that square is sized to cover the whole screen, so any screen shape loops.
+  const ZOOM_PER_SEC = Math.log(1.8), ZOOM_FRAME_MS = 33, ZOOM_CAP = 30000;
+  // Triangles smaller than minSide px are skipped (with their subtrees). It adapts to keep frames fast:
+  // at 0 px a 30° frame drew ~50k triangles; at 1.5 px ~13k (headless Edge, software canvas).
+  let zoom = null, zoomBadKey = "";
+  const planCache = new Map();
+  const zoomKey = () => state.theta + "|" + state.f;
+  function zoomPlan() {
+    const key = zoomKey();
+    if (!planCache.has(key)) {
+      let pl = null;
+      try { pl = Zoom.plan(state.theta, state.f, 0.95, {}); if (!(pl && pl.half > 0 && pl.r > 0 && pl.r < 1)) pl = null; }
+      catch (err) { pl = null; }
+      if (planCache.size > 30) planCache.clear();
+      planCache.set(key, pl);
+    }
+    return planCache.get(key);
+  }
+  function zoomHue(u) { const t = Math.min(Math.max(u, 0), 24) / 24; return { h: 180 + t * 120, l: 62 + 6 * Math.sin(t * Math.PI) }; }
+  function drawZoom(pl, t, minSide) {
+    const dpr = window.devicePixelRatio || 1, W = cssW, H = cssH;
+    const s0 = Math.max(W, H) / 2 / pl.half, k = Math.pow(pl.r, -t), s = s0 * k, ang = -t * pl.phi;
+    const cs = Math.cos(ang), sn = Math.sin(ang), M = pl.sub.M, cx0 = pl.cx || 0, cy0 = pl.cy || 0, hx = W / 2, hy = H / 2;
+    const sx = (x, y) => { const dx = x - pl.p.x, dy = y - pl.p.y; return hx + s0 * (k * (cs * dx - sn * dy) - cx0); };
+    const sy = (x, y) => { const dx = x - pl.p.x, dy = y - pl.p.y; return hy - s0 * (k * (sn * dx + cs * dy) - cy0); };
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#0b0d14"; ctx.fillRect(0, 0, W, H);
+    ctx.lineWidth = 1; ctx.lineJoin = "round";
+    let level = [Geo.generate(state.theta, state.f, 0)[0]], count = 0;
+    for (let g = 0; level.length && count < ZOOM_CAP; g++) {
+      count += level.length;
+      ctx.beginPath();
+      const next = [];
+      for (const T of level) {
+        const v = T.v;
+        ctx.moveTo(sx(v[0].x, v[0].y), sy(v[0].x, v[0].y));
+        ctx.lineTo(sx(v[1].x, v[1].y), sy(v[1].x, v[1].y));
+        ctx.lineTo(sx(v[2].x, v[2].y), sy(v[2].x, v[2].y));
+        ctx.closePath();
+        for (const w of [0, 1]) {
+          const c = Geo.makeChild(T, w, state.f, state.theta);
+          if (c.side * s < minSide) continue;
+          const sr = M * c.side * s, cx = sx(c.c.x, c.c.y), cy = sy(c.c.x, c.c.y); // whole subtree fits in sr
+          if (sr < 0.6 || cx + sr < 0 || cx - sr > W || cy + sr < 0 || cy - sr > H) continue;
+          next.push(c);
+        }
+      }
+      const hc = zoomHue(g - t * (pl.L || 1)); // colour by (generation - t) so the wrap is seamless
+      ctx.fillStyle = `hsla(${hc.h}, 90%, ${hc.l}%, 0.12)`; ctx.strokeStyle = `hsl(${hc.h}, 90%, ${hc.l}%)`;
+      ctx.fill(); ctx.stroke();
+      level = next;
+    }
+  }
+  function setZoomButton() {
+    const b = $("zoom"), bad = zoomBadKey === zoomKey();
+    b.textContent = zoom ? "■ Stop" : "∞ Zoom";
+    b.disabled = bad && !zoom;
+    b.title = bad ? "This shape can't loop a zoom" : zoom ? "Stop zooming" : "Zoom in forever";
+  }
+  function startZoom() {
+    const b = $("zoom");
+    b.textContent = "…"; b.disabled = true;
+    setTimeout(() => { // planning takes a moment; let the button repaint first
+      const pl = zoomPlan();
+      if (!pl) { zoomBadKey = zoomKey(); zoom = null; }
+      else { setPlaying(false); state.cur = state.depth; zoom = { pl, t: 0, last: 0, drawn: 0, minSide: 2 }; $("recenter").hidden = true; }
+      setZoomButton();
+    }, 30);
+  }
+  function stopZoom() {
+    if (!zoom) return;
+    zoom = null; setZoomButton();
+    fit();
+  }
+  $("zoom").onclick = () => (zoom ? stopZoom() : startZoom());
+
+  // ---- Status + controls ------------------------------------------------------
+  function updateStatus() {
+    const el = $("status");
+    if (computing || !deepRes) { el.className = "status"; el.textContent = "Checking…"; return; }
+    if (deepRes.firstGen >= 0) {
+      el.className = "status bad";
+      el.textContent = `✗ Crashes at generation ${deepRes.firstGen}`;
+    } else {
+      el.className = "status good";
+      el.textContent = "✓ No crashes";
+    }
+  }
+  const thetaIn = $("theta"), sizeIn = $("size");
+  const edgePct = (1 - REL_MIN) / (REL_MAX - REL_MIN) * 100;
+  // Track: safe colour up to the edge, red after. The thumb centre runs from 11px to (100% - 11px).
+  const edgePos = `calc(11px + ${edgePct / 100} * (100% - 22px))`;
+  sizeIn.style.setProperty("--edge", edgePos);
+  $("edge").style.left = edgePos;
+  function showValues() {
+    $("thetaV").textContent = (+state.theta.toFixed(1)) + "°";
+    $("sizeV").textContent = "f " + state.f.toFixed(3);
+    thetaIn.value = state.theta; sizeIn.value = state.rel;
+    for (const b of document.querySelectorAll("[data-theta]"))
+      b.classList.toggle("on", +b.dataset.theta === state.theta && Math.abs(state.rel - SNAP) < 1e-9);
+    $("more").href = `fractal-lab.html?theta=${state.theta}&f=${state.f.toFixed(4)}&depth=12`;
+  }
+  let pending = false;
+  function paramsChanged() {
+    stopZoom();
+    state.f = fFor(state.theta, state.rel);
+    showValues();
+    setZoomButton();
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      recompute();
+      if (!userMoved) fit();
+      dirty = true;
+    });
+  }
+  thetaIn.addEventListener("input", () => { state.theta = +thetaIn.value; paramsChanged(); });
+  sizeIn.addEventListener("input", () => { state.rel = +sizeIn.value; paramsChanged(); });
+  $("edge").onclick = () => { state.rel = SNAP; paramsChanged(); };
+  for (const b of document.querySelectorAll("[data-theta]"))
+    b.onclick = () => { state.theta = +b.dataset.theta; state.rel = SNAP; setMoved(false); paramsChanged(); grow(); };
+
+  function setPlaying(p) { state.playing = p; lastTick = 0; acc = 0; }
+  function grow() { stopZoom(); state.cur = 0; setPlaying(true); dirty = true; }
+  $("play").onclick = grow;
+  $("recenter").onclick = fit;
+
+  // Save menu
+  const menu = $("saveMenu");
+  $("save").onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; };
+  document.addEventListener("click", e => { if (!menu.contains(e.target)) menu.hidden = true; });
+  function busy(btn, label, work) {
+    const old = btn.textContent;
+    btn.textContent = label; btn.disabled = true;
+    setTimeout(() => {
+      try { work(); } catch (err) { alert("Couldn't make that one: " + err.message); }
+      btn.textContent = old; btn.disabled = false; menu.hidden = true;
+    }, 30);
+  }
+
+  // ---- Pan / zoom -------------------------------------------------------------
+  // One pointer pans; two pointers (touch) pinch-zoom around their midpoint. Double-tap re-centres.
+  const pts = new Map();
+  let pinch = null, lastTap = 0, downAt = null;
+  const pinchInfo = () => {
+    const [a, b] = [...pts.values()], r = cv.getBoundingClientRect();
+    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top };
+  };
+  cv.addEventListener("pointerdown", e => {
+    stopZoom();
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); cv.setPointerCapture(e.pointerId);
+    pinch = pts.size === 2 ? pinchInfo() : null;
+    downAt = pts.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+  });
+  cv.addEventListener("pointermove", e => {
+    const p = pts.get(e.pointerId);
+    if (!p) return;
+    if (pts.size === 1) {
+      if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 6) return; // still a tap
+      downAt = null;
+      view.ox += e.clientX - p.x; view.oy += e.clientY - p.y;
+      p.x = e.clientX; p.y = e.clientY;
+    } else if (pts.size === 2 && pinch) {
+      p.x = e.clientX; p.y = e.clientY;
+      const n = pinchInfo(), k = n.d / pinch.d;
+      view.ox = n.mx - (pinch.mx - view.ox) * k; view.oy = n.my - (pinch.my - view.oy) * k; view.s *= k;
+      pinch = n;
+    } else return;
+    setMoved(true); dirty = true;
+  });
+  const lift = e => {
+    if (e.type === "pointerup" && downAt && pts.size === 1) { // a tap: two in a row re-centres
+      const now = performance.now();
+      if (now - lastTap < 350) { fit(); lastTap = 0; } else lastTap = now;
+    }
+    pts.delete(e.pointerId); downAt = null;
+    pinch = pts.size === 2 ? pinchInfo() : null;
+  };
+  cv.addEventListener("pointerup", lift);
+  cv.addEventListener("pointercancel", lift);
+  cv.addEventListener("wheel", e => {
+    e.preventDefault();
+    stopZoom();
+    const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const k = Math.exp(-e.deltaY * 0.0015);
+    view.ox = mx - (mx - view.ox) * k; view.oy = my - (my - view.oy) * k; view.s *= k;
+    setMoved(true); dirty = true;
+  }, { passive: false });
+  window.addEventListener("resize", resize);
+
+  // ---- Animation loop -------------------------------------------------------
+  // Growth plays generations 0..GROW_TO at 4 per second, then shows everything (deeper ones appear as you zoom).
+  function frame(ts) {
+    if (state.playing) {
+      if (!lastTick) lastTick = ts;
+      acc += (ts - lastTick) / 1000 * 4; lastTick = ts;
+      while (acc >= 1) {
+        acc -= 1; dirty = true;
+        if (state.cur < GROW_TO) state.cur++;
+        else { state.cur = state.depth; setPlaying(false); break; }
+      }
+    }
+    if (zoom) {
+      if (!zoom.last) zoom.last = ts;
+      zoom.t = (zoom.t + (ts - zoom.last) / 1000 * ZOOM_PER_SEC / Math.log(1 / zoom.pl.r)) % 1;
+      zoom.last = ts;
+      if (ts - zoom.drawn >= ZOOM_FRAME_MS || dirty) { zoom.drawn = ts; dirty = false; const t0 = performance.now(); drawZoom(zoom.pl, zoom.t, zoom.minSide); const took = performance.now() - t0;
+        if (took > 28) zoom.minSide = Math.min(6, zoom.minSide * 1.15); else if (took < 12) zoom.minSide = Math.max(1.5, zoom.minSide / 1.08);
+        updateStatus(); }
+    } else if (dirty) { dirty = false; render(); updateStatus(); }
+    requestAnimationFrame(frame);
+  }
+
+  // ---- Export (PNG / looping GIF) -------------------------------------------
+  function withExport(depth, size, fn) {
+    const sv = { state: Object.assign({}, state), view: Object.assign({}, view), ctx, cssW, cssH, dprFixed, caption, userMoved };
+    const oc = document.createElement("canvas"); oc.width = oc.height = size;
+    try {
+      Object.assign(state, { depth, cur: depth });
+      recompute(); clearTimeout(timer); // pictures don't need the collision search
+      exporting = true; ctx = oc.getContext("2d"); cssW = cssH = size; dprFixed = 1;
+      Object.assign(view, fitFor(size, size, Math.round(size * 0.05), 0));
+      return fn(oc);
+    } finally {
+      exporting = false; ctx = sv.ctx; cssW = sv.cssW; cssH = sv.cssH; dprFixed = sv.dprFixed; caption = sv.caption;
+      Object.assign(state, sv.state); Object.assign(view, sv.view);
+      recompute(); dirty = true;
+    }
+  }
+  const fTxt = () => +state.f.toFixed(5), tTxt = () => +state.theta.toFixed(1);
+  const capText = g => `apex ${tTxt()}°  ·  f = ${fTxt()}  ·  generation ${g}`;
+  function download(href, name) {
+    const a = document.createElement("a"); a.href = href; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function downloadBytes(bytes, name) {
+    const url = URL.createObjectURL(new Blob([bytes], { type: "image/gif" }));
+    download(url, name); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+  const fileTag = () => `${tTxt()}deg_f${fTxt()}`;
+  $("savePng").onclick = e => busy(e.target, "Making…", () => {
+    const url = withExport(GROW_TO, 1200, oc => { caption = capText(GROW_TO); render(); return oc.toDataURL("image/png"); });
+    download(url, `triangles_${fileTag()}.png`);
+  });
+  $("saveGrow").onclick = e => busy(e.target, "Making…", () => {
+    const bytes = withExport(GROW_TO, 600, () => {
+      const frames = [], delays = [];
+      for (let g = 0; g <= GROW_TO; g++) {
+        state.cur = g; caption = capText(g); render();
+        frames.push(ctx.getImageData(0, 0, 600, 600).data);
+        delays.push(g === 0 ? 100 : g === GROW_TO ? 300 : 60);
+      }
+      return Gif.encode(frames, 600, 600, delays);
+    });
+    downloadBytes(bytes, `triangles_${fileTag()}_growth.gif`);
+  });
+  $("saveZoom").onclick = e => busy(e.target, "Making… (a few seconds)", () => {
+    const size = 600, oc = document.createElement("canvas"); oc.width = oc.height = size;
+    const zc = oc.getContext("2d", { willReadFrequently: true });
+    const pl = zoomPlan();
+    if (!pl) throw new Error("this shape can't loop a zoom");
+    const frames = Math.max(60, Math.ceil(Math.log(1 / pl.r) / Math.log(1.04)));
+    const cap = `apex ${tTxt()}°  ·  f = ${fTxt()}  ·  infinite zoom`;
+    const bytes = Gif.encodeLazy(frames, i => {
+      Zoom.drawFrame(zc, size, state.theta, state.f, pl, i / frames, cap);
+      return zc.getImageData(0, 0, size, size).data;
+    }, size, size, new Array(frames).fill(4));
+    downloadBytes(bytes, `triangles_${fileTag()}_zoom.gif`);
+  });
+
+  // ---- Init -----------------------------------------------------------------
+  const q = new URLSearchParams(location.search); // fractal.html?theta=30&size=0.9 (size is relative to the crash edge; 1 = touching)
+  if (q.has("theta") && isFinite(+q.get("theta"))) state.theta = Math.min(150, Math.max(30, +q.get("theta")));
+  if (q.has("size") && isFinite(+q.get("size"))) state.rel = Math.min(REL_MAX, Math.max(REL_MIN, +q.get("size")));
+  state.f = fFor(state.theta, state.rel);
+  showValues();
+  recompute();
+  resize();
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) grow();
+  requestAnimationFrame(frame);
+})();
+</script>
+<script>
+  // Page visits (same GoatCounter site as the main page)
+  if (location.protocol.startsWith("http")) {
+    const gc = document.createElement("script");
+    gc.async = true;
+    gc.src = "https://gc.zgo.at/count.js";
+    gc.dataset.goatcounter = "https://iwillchase.goatcounter.com/count";
+    document.body.appendChild(gc);
+  }
+</script>
+</body>
+</html>
